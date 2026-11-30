@@ -1,0 +1,947 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Project-X Librarian</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b6e8f">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #1c2330; --muted: #5d6879; --line: #d9dde4;
+    --accent: #0b6e8f; --accent-ink: #ffffff; --accent-soft: #d8eef5;
+    --warn: #8a5a00; --warn-soft: #fff1d0; --ok: #136c3a; --ok-soft: #d9f3e3;
+    --bad: #a3262a; --bad-soft: #fbe0e0; --sel: #cfe9f2; --yellow: #f2c230; --yellow-ink: #3b2f00;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12161d; --panel: #1b212b; --ink: #e8ecf2; --muted: #9aa5b6; --line: #2d3644;
+      --accent: #4cb8d9; --accent-ink: #06222c; --accent-soft: #17363f;
+      --warn: #f0c060; --warn-soft: #3a2f12; --ok: #6fd69a; --ok-soft: #14301f;
+      --bad: #ff8f93; --bad-soft: #3d1b1d; --sel: #1e4452; --yellow: #d9ad24; --yellow-ink: #1c1500;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12161d; --panel: #1b212b; --ink: #e8ecf2; --muted: #9aa5b6; --line: #2d3644;
+    --accent: #4cb8d9; --accent-ink: #06222c; --accent-soft: #17363f;
+    --warn: #f0c060; --warn-soft: #3a2f12; --ok: #6fd69a; --ok-soft: #14301f;
+    --bad: #ff8f93; --bad-soft: #3d1b1d; --sel: #1e4452; --yellow: #d9ad24; --yellow-ink: #1c1500;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+    padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button {
+    min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); cursor: pointer; touch-action: manipulation;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.yellow { background: var(--yellow); color: var(--yellow-ink); border-color: var(--yellow); font-weight: 600; }
+  button.danger { color: var(--bad); }
+  button.icon { min-width: 44px; padding: 0; font-size: 18px; }
+  input[type=text], input[type=number], input[type=search] {
+    min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); width: 100%;
+  }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top));
+    background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 18px; margin: 0; flex: 1 1 auto; white-space: nowrap; }
+  header h1 small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .status {
+    display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    font-size: 14px; font-weight: 600; background: var(--bad-soft); color: var(--bad);
+  }
+  .status::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+  .status.ok { background: var(--ok-soft); color: var(--ok); }
+  .status.warn { background: var(--warn-soft); color: var(--warn); }
+
+  #banner { margin: 12px 16px 0; padding: 12px 14px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); display: none; }
+  #banner.show { display: block; }
+
+  .tabs { display: flex; gap: 6px; padding: 10px 16px 0; }
+  .tabs button { flex: 1; border-radius: 8px 8px 0 0; border-bottom: none; font-weight: 600; }
+  .tabs button[aria-selected=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 12px; padding: 0 16px 16px; }
+  section.panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+  .tabs + main section.panel { border-top-left-radius: 0; border-top-right-radius: 0; margin-top: -1px; }
+  section.panel > h2 {
+    margin: 0; padding: 12px 14px 0; font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+  }
+  .searchrow { padding: 10px 14px 8px; }
+  ul.list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 160px; border-top: 1px solid var(--line); }
+  ul.list li {
+    display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 8px 4px 14px;
+    border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; -webkit-user-select: none;
+  }
+  ul.list li.sel { background: var(--sel); }
+  ul.list li .num { width: 2.6em; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  ul.list li .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ul.list li.empty .nm { color: var(--muted); font-style: italic; }
+  ul.list li button { flex: none; }
+  .empty-msg { padding: 18px 14px; color: var(--muted); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); align-items: center; }
+  .toolbar .grow { flex: 1 1 auto; }
+  .startbox { display: flex; align-items: center; gap: 8px; }
+  .startbox input { width: 5.5em; }
+  .hint { padding: 6px 14px; font-size: 14px; background: var(--accent-soft); color: var(--ink); border-top: 1px solid var(--line); }
+
+  details.info { margin: 0 16px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+  details.info summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+  details.info p, details.info li { color: var(--muted); font-size: 14px; }
+  details.info label { display: flex; gap: 8px; align-items: center; min-height: 36px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    max-width: min(560px, 92vw); padding: 12px 16px; border-radius: 10px; background: var(--ink); color: var(--bg);
+    box-shadow: 0 6px 24px rgba(0,0,0,.3); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50;
+  }
+  #toast.show { opacity: 1; }
+  #toast.err { background: var(--bad); color: #fff; }
+
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--panel); color: var(--ink); width: min(440px, 92vw); }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  dialog form { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  dialog h3 { margin: 0; font-size: 18px; }
+  dialog p { margin: 0; color: var(--muted); }
+  dialog .btns { display: flex; justify-content: flex-end; gap: 8px; }
+  .bar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+
+  @media (min-width: 900px) {
+    main { grid-template-columns: 1fr 1fr; padding-top: 12px; }
+    .tabs { display: none; }
+    .tabs + main section.panel { border-radius: var(--radius); margin-top: 0; }
+    main section.panel[hidden] { display: flex !important; }
+  }
+  @media (max-width: 899px) {
+    main { grid-template-rows: minmax(0, 1fr); }
+    section.panel[hidden] { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Project-X Librarian<small id="ver"></small></h1>
+  <span id="status" class="status" role="status" aria-live="polite">Not connected</span>
+  <button id="connectBtn" class="primary">Connect pedal</button>
+  <button id="installBtn" hidden>Install app</button>
+</header>
+
+<div id="banner" role="alert"></div>
+
+<div class="tabs" role="tablist">
+  <button role="tab" id="tabPatches" aria-selected="true" aria-controls="patchesPanel">Patches</button>
+  <button role="tab" id="tabSet" aria-selected="false" aria-controls="setPanel">Set List <span id="setCount"></span></button>
+</div>
+
+<main>
+  <section class="panel" id="patchesPanel" role="tabpanel" aria-labelledby="tabPatches">
+    <h2>Patches</h2>
+    <div class="searchrow"><input type="search" id="patchSearch" placeholder="Search patch names…" autocomplete="off" aria-label="Search patches"></div>
+    <ul class="list" id="patchList" aria-label="Patch library"></ul>
+    <div class="toolbar">
+      <button id="getBtn" class="yellow" disabled>Get from Pedal</button>
+      <button id="sendPatchesBtn" class="yellow">Send to Pedal</button>
+      <span class="grow"></span>
+      <button id="savePatchesBtn">Save file</button>
+      <button id="loadPatchesBtn">Load file</button>
+    </div>
+  </section>
+
+  <section class="panel" id="setPanel" role="tabpanel" aria-labelledby="tabSet" hidden>
+    <h2>Set List</h2>
+    <div class="searchrow"><input type="search" id="setSearch" placeholder="Search set list…" autocomplete="off" aria-label="Search set list"></div>
+    <div class="hint" id="insertHint" hidden></div>
+    <ul class="list" id="setList" aria-label="Set list"></ul>
+    <div class="toolbar">
+      <button id="upBtn" class="icon" aria-label="Move up" title="Move up">▲</button>
+      <button id="downBtn" class="icon" aria-label="Move down" title="Move down">▼</button>
+      <button id="renameBtn">Rename</button>
+      <button id="removeBtn" class="danger">Remove</button>
+      <button id="clearBtn" class="danger">Clear</button>
+    </div>
+    <div class="toolbar">
+      <div class="startbox"><label for="startNum">Start slot #</label><input type="number" id="startNum" min="0" max="127" value="0" inputmode="numeric"></div>
+      <button id="sendSetBtn" class="primary">Send to Pedal</button>
+      <span class="grow"></span>
+      <button id="saveSetBtn">Save file</button>
+      <button id="loadSetBtn">Load file</button>
+    </div>
+  </section>
+</main>
+
+<details class="info">
+  <summary>Help and connection options</summary>
+  <ul>
+    <li>Plug the pedal into the phone or computer with a USB cable (a phone needs a USB-OTG adapter), then tap <b>Connect pedal</b> and choose the pedal's USB serial device (a CH340).</li>
+    <li>Wait a few seconds after connecting before using <b>Get from Pedal</b> – the pedal restarts when the connection opens.</li>
+    <li>Tap <b>+</b> on a patch to add it to the Set List. If a Set List item is selected, the patch is inserted above it; tap the item again to deselect and add at the end.</li>
+    <li>Double-click a Set List item (or use <b>Rename</b>) to rename it. Names are limited to 18 characters with no commas.</li>
+    <li>Keep this page open and the screen on while sending or receiving.</li>
+    <li>Files use the same <code>.patches</code> and <code>.setlist</code> formats as the desktop Librarian.</li>
+  </ul>
+  <label><input type="checkbox" id="showAll"> Show all serial devices in the connect list (not just Arduino / CH340)</label>
+  <label>Connection method
+    <select id="method">
+      <option value="auto">Automatic (WebUSB on Android, Web Serial elsewhere)</option>
+      <option value="usb">WebUSB – talks to a CH340 directly</option>
+      <option value="serial">Web Serial – the browser's own serial support</option>
+    </select>
+  </label>
+  <details><summary>Connection log (for troubleshooting)</summary><pre id="log" style="white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto;margin:6px 0 0"></pre></details>
+</details>
+
+<div id="toast" role="status"></div>
+
+<!-- Generic dialogs -->
+<dialog id="dlgText"><form method="dialog" id="dlgTextForm">
+  <h3 id="dlgTextTitle"></h3><p id="dlgTextMsg"></p>
+  <input type="text" id="dlgTextInput" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p id="dlgTextErr" style="color:var(--bad)"></p>
+  <div class="btns"><button value="cancel" id="dlgTextCancel" type="button">Cancel</button><button value="ok" class="primary" id="dlgTextOk">OK</button></div>
+</form></dialog>
+
+<dialog id="dlgConfirm"><form method="dialog">
+  <h3 id="dlgConfirmTitle"></h3><p id="dlgConfirmMsg"></p>
+  <div class="btns"><button value="cancel" type="button" id="dlgConfirmCancel">Cancel</button><button value="ok" class="primary" id="dlgConfirmOk">OK</button></div>
+</form></dialog>
+
+<dialog id="dlgProgress"><form method="dialog" onsubmit="return false">
+  <h3 id="progTitle">Working…</h3><p id="progMsg"></p>
+  <div class="bar"><i id="progBar"></i></div>
+  <div class="btns"><button type="button" id="progCancel">Cancel</button></div>
+</form></dialog>
+
+<input type="file" id="fileIn" hidden>
+
+<script>
+'use strict';
+
+/* ============================== Configuration ============================== */
+const VERSION = '0.3.0';
+const CFG = {
+  baud: 57600,
+  pedalId: 'ProjectX',
+  idTimeoutMs: 6000,        // how long to wait for the pedal to announce itself after the port opens
+  getEnableDelayMs: 4500,   // 'Get from Pedal' is enabled this long after the port opens (same as the desktop Librarian)
+  beginWaitMs: 1500,        // pause after BEGIN so the pedal is ready
+  sendPaceMs: 70,           // gap between patch lines sent to the pedal
+  lineTimeoutMs: 1000,      // wait for each patch line when reading
+  lineRetries: 2,
+  retryWaitMs: 50,
+  maxPatch: 127,
+  nameLength: 18,
+};
+const PATCH_FILE_ID = 'PXPatchFile';
+const SETLIST_FILE_ID = 'PXSetList';
+const NO_DATA = '(No Data)';
+// Arduino (0x2341), Arduino clones (0x2A03), and WCH CH340/CH341 (0x1A86)
+const USB_FILTERS = [{ usbVendorId: 0x1A86 }, { usbVendorId: 0x2341 }, { usbVendorId: 0x2A03 }];
+
+/* ================================= State ================================== */
+const S = {
+  patches: Array(CFG.maxPatch + 1).fill(NO_DATA),   // each entry: "name,slot,v1..v9" or NO_DATA
+  patchesLoaded: false,
+  setList: [],                                       // [{ patch: index, name: string }]
+  sel: null,                                         // selected set-list index
+  conn: 'disconnected',                              // disconnected | connecting | connected | unverified
+  canGet: false,
+  busy: false,
+};
+window.__PX = { CFG, S };                            // handy for debugging in the browser console
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const patchName = (i) => { const l = S.patches[i]; return l === NO_DATA ? NO_DATA : l.split(',')[0].trim(); };
+
+/* =============================== Persistence =============================== */
+function saveLocal() {
+  try {
+    localStorage.setItem('pxlib.patches', JSON.stringify({ p: S.patches, loaded: S.patchesLoaded }));
+    localStorage.setItem('pxlib.setlist', JSON.stringify(S.setList));
+    localStorage.setItem('pxlib.start', $('startNum').value);
+  } catch (e) { /* storage unavailable: carry on without it */ }
+}
+function loadLocal() {
+  try {
+    const p = JSON.parse(localStorage.getItem('pxlib.patches') || 'null');
+    if (p && Array.isArray(p.p) && p.p.length === CFG.maxPatch + 1) { S.patches = p.p.map(String); S.patchesLoaded = !!p.loaded; }
+    const s = JSON.parse(localStorage.getItem('pxlib.setlist') || 'null');
+    if (Array.isArray(s)) S.setList = s.filter((e) => e && Number.isInteger(e.patch) && e.patch >= 0 && e.patch <= CFG.maxPatch).map((e) => ({ patch: e.patch, name: String(e.name || '').slice(0, CFG.nameLength) }));
+    const st = localStorage.getItem('pxlib.start');
+    if (st !== null && st !== '') $('startNum').value = st;
+  } catch (e) { /* ignore */ }
+}
+
+/* ================================ Files ==================================== */
+function parsePatchesFile(text) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  if (lines[0].trim() !== PATCH_FILE_ID) throw new Error("This file does not contain correct 'patch' data");
+  const n = parseInt(lines[1], 10);
+  if (!Number.isInteger(n) || n < 1) throw new Error('The patch file header is damaged');
+  const out = Array(CFG.maxPatch + 1).fill(NO_DATA);
+  for (let i = 0; i < Math.min(n, CFG.maxPatch + 1); i++) {
+    const l = (lines[2 + i] ?? '').trim();
+    out[i] = l === '' ? NO_DATA : l;
+  }
+  return out;
+}
+function serialisePatches() {
+  return PATCH_FILE_ID + '\n' + (CFG.maxPatch + 1) + '\n' + S.patches.map((l) => l + '\n').join('');
+}
+function parseSetlistFile(text) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  if (lines[0].trim() !== SETLIST_FILE_ID) throw new Error('This file is not a Project-X set list');
+  const count = parseInt(lines[1], 10);
+  if (!Number.isInteger(count) || count < 0 || count > CFG.maxPatch + 1) throw new Error('The set list file header is damaged');
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const num = parseInt(lines[2 + i * 2], 10);
+    if (!Number.isInteger(num) || num < 0 || num > CFG.maxPatch) throw new Error('Set list entry ' + (i + 1) + ' has a bad patch number');
+    out.push({ patch: num, name: (lines[3 + i * 2] ?? '').trim().replace(/,/g, '').slice(0, CFG.nameLength) });
+  }
+  return out;
+}
+function serialiseSetlist() {
+  return SETLIST_FILE_ID + '\n' + S.setList.length + '\n' + S.setList.map((e) => e.patch + '\n' + e.name + '\n').join('');
+}
+function download(filename, text) {
+  // octet-stream stops Android adding ".txt" to unknown file extensions
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function pickTextFile() {
+  return new Promise((resolve) => {
+    const input = $('fileIn');
+    input.value = '';
+    input.onchange = async () => { const f = input.files && input.files[0]; resolve(f ? { name: f.name, text: await f.text() } : null); };
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+
+/* ================================ Serial =================================== */
+class SerialLink {
+  constructor() { this.port = null; this.reader = null; this.writer = null; this.lines = []; this.waiters = []; this.buf = ''; this.open_ = false; this.onLost = null; }
+  get isOpen() { return this.open_; }
+
+  async open(port) {
+    await port.open({ baudRate: CFG.baud, dataBits: 8, stopBits: 1, parity: 'none', flowControl: 'none' });
+    this.port = port; this.lines = []; this.buf = ''; this.open_ = true;
+    this.writer = port.writable.getWriter();
+    this.reader = port.readable.getReader();
+    this._loop();
+  }
+  async _loop() {
+    const dec = new TextDecoder();
+    try {
+      for (;;) {
+        const { value, done } = await this.reader.read();
+        if (done) break;
+        this.buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = this.buf.indexOf('\n')) >= 0) {
+          this.lines.push(this.buf.slice(0, nl).replace(/\r$/, ''));
+          this.buf = this.buf.slice(nl + 1);
+        }
+        this._wake();
+      }
+    } catch (e) { /* port removed or errored */ }
+    const wasOpen = this.open_;
+    this.open_ = false;
+    this._wake();
+    if (wasOpen && this.onLost) this.onLost();
+  }
+  _wake() { const w = this.waiters; this.waiters = []; w.forEach((f) => f()); }
+  flush() { this.lines.length = 0; this.buf = ''; }
+  // Resolves with the next complete line, or '' on timeout / closed port
+  async readLine(timeoutMs) {
+    const end = performance.now() + timeoutMs;
+    for (;;) {
+      if (this.lines.length) return this.lines.shift();
+      const left = end - performance.now();
+      if (left <= 0 || !this.open_) return '';
+      await new Promise((res) => { const t = setTimeout(res, left); this.waiters.push(() => { clearTimeout(t); res(); }); });
+    }
+  }
+  async waitForLine(text, timeoutMs) {
+    const end = performance.now() + timeoutMs;
+    while (performance.now() < end) {
+      const l = await this.readLine(end - performance.now());
+      if (l.trim() === text) return true;
+      if (!this.open_) return false;
+    }
+    return false;
+  }
+  async write(str) {
+    if (!this.open_) throw new Error('The pedal is not connected');
+    await this.writer.write(new TextEncoder().encode(str));
+  }
+  async close() {
+    const wasOpen = this.open_;
+    this.open_ = false;                       // stops onLost firing for a deliberate close
+    try { await this.reader.cancel(); } catch (e) {}
+    try { this.reader.releaseLock(); } catch (e) {}
+    try { await this.writer.close(); } catch (e) {}
+    try { this.writer.releaseLock(); } catch (e) {}
+    try { await this.port.close(); } catch (e) {}
+    this._wake();
+    return wasOpen;
+  }
+}
+const link = new SerialLink();
+let getEnableTimer = null;
+
+const logLines = [];
+function dbg(msg) {
+  logLines.push(((performance.now() / 1000).toFixed(2)) + ' ' + msg);
+  if (logLines.length > 200) logLines.shift();
+  const el = document.getElementById('log'); if (el) el.textContent = logLines.join('\n');
+}
+
+/* ------------------------------------------------------------------------------------------------
+   WebUSB driver for CH340 / CH341 USB-to-serial chips.
+   Chrome for Android's built-in Web Serial does not list these chips, so on Android we talk to the
+   chip directly over WebUSB. This object has the same shape as a Web Serial port (open, close,
+   readable, writable, getInfo) so SerialLink can use either. The register sequence follows the Linux
+   ch341 driver / usb-serial-for-android.
+------------------------------------------------------------------------------------------------ */
+class Ch34xUsbPort {
+  constructor(device) { this.device = device; this.readable = null; this.writable = null; this.closing = false; this.iface = null; this.epIn = null; this.epOut = null; }
+  getInfo() { return { usbVendorId: this.device.vendorId, usbProductId: this.device.productId }; }
+
+  async _out(request, value, index) {
+    const r = await this.device.controlTransferOut({ requestType: 'vendor', recipient: 'device', request, value: value & 0xFFFF, index: index & 0xFFFF });
+    dbg('ctrl out 0x' + request.toString(16) + ' v=0x' + (value & 0xFFFF).toString(16) + ' i=0x' + (index & 0xFFFF).toString(16) + ' -> ' + r.status);
+    if (r.status !== 'ok') throw new Error('USB control transfer failed (' + r.status + ')');
+  }
+  async _in(request, value, index, len) {
+    const r = await this.device.controlTransferIn({ requestType: 'vendor', recipient: 'device', request, value, index }, len);
+    dbg('ctrl in  0x' + request.toString(16) + ' v=0x' + value.toString(16) + ' i=0x' + index.toString(16) + ' -> ' + r.status);
+    return r;
+  }
+  async _baud(baud) {
+    let factor, divisor;
+    if (baud === 921600) { divisor = 7; factor = 0xf300; }
+    else {
+      factor = Math.floor(1532620800 / baud); divisor = 3;
+      while (factor > 0xfff0 && divisor > 0) { factor >>= 3; divisor--; }
+      if (factor > 0xfff0) throw new Error('Unsupported baud rate');
+      factor = 0x10000 - factor;
+    }
+    divisor |= 0x0080;                                   // otherwise a CH341A waits until its buffer is full
+    await this._out(0x9a, 0x1312, (factor & 0xff00) | divisor);
+    await this._out(0x9a, 0x0f2c, factor & 0xff);
+  }
+  async setSignals(dtr, rts) {
+    const bits = (dtr ? 1 << 5 : 0) | (rts ? 1 << 6 : 0);   // the chip's modem lines are active-low
+    await this._out(0xa4, ~bits, 0);
+  }
+
+  async open(opts) {
+    const dev = this.device, baud = (opts && opts.baudRate) || 57600;
+    this.closing = false;
+    dbg('WebUSB open ' + dev.vendorId.toString(16) + ':' + dev.productId.toString(16));
+    await dev.open();
+    if (dev.configuration === null) await dev.selectConfiguration(1);
+    // find the interface that has bulk IN and bulk OUT endpoints
+    let found = null;
+    for (const itf of dev.configuration.interfaces) {
+      const alt = itf.alternates[0]; if (!alt) continue;
+      const bi = alt.endpoints.find((e) => e.type === 'bulk' && e.direction === 'in');
+      const bo = alt.endpoints.find((e) => e.type === 'bulk' && e.direction === 'out');
+      if (bi && bo) { found = { n: itf.interfaceNumber, bi, bo }; break; }
+    }
+    if (!found) throw new Error('This USB device has no serial data endpoints');
+    await dev.claimInterface(found.n);
+    this.iface = found.n; this.epIn = found.bi.endpointNumber; this.epOut = found.bo.endpointNumber;
+    dbg('claimed interface ' + found.n + ', in ep ' + this.epIn + ', out ep ' + this.epOut);
+
+    // initialise the chip (same order as the Linux driver)
+    await this._in(0x5f, 0, 0, 2);                         // read chip version (value not needed)
+    await this._out(0xa1, 0, 0);
+    await this._baud(baud);
+    await this._in(0x95, 0x2518, 0, 2);
+    await this._out(0x9a, 0x2518, 0x80 | 0x40 | 0x03);     // enable RX, TX; 8 data bits, no parity, 1 stop bit
+    await this._in(0x95, 0x0706, 0, 2);
+    await this._out(0xa1, 0x501f, 0xd90a);
+    await this._baud(baud);
+    // pulse DTR low -> high so the Arduino resets and announces itself, as it does when a desktop app opens the port
+    await this.setSignals(false, false);
+    await new Promise((r) => setTimeout(r, 60));
+    await this.setSignals(true, true);
+
+    const self = this;
+    this.readable = new ReadableStream({
+      async pull(controller) {
+        let queued = false;
+        while (!queued && !self.closing) {
+          try {
+            const r = await dev.transferIn(self.epIn, 64);
+            if (r.status === 'ok') { if (r.data && r.data.byteLength) { controller.enqueue(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength)); queued = true; } }
+            else if (r.status === 'stall') await dev.clearHalt('in', self.epIn);
+          } catch (e) {
+            if (!self.closing) controller.error(e); else { try { controller.close(); } catch (x) {} }
+            return;
+          }
+        }
+        if (self.closing && !queued) { try { controller.close(); } catch (x) {} }
+      },
+      cancel() { self.closing = true; },
+    });
+    this.writable = new WritableStream({
+      async write(chunk) {
+        const r = await dev.transferOut(self.epOut, chunk);
+        if (r.status !== 'ok') throw new Error('USB write failed (' + r.status + ')');
+      },
+    });
+    dbg('port ready');
+  }
+  async close() {
+    this.closing = true;
+    try { await this.device.releaseInterface(this.iface); } catch (e) {}
+    try { await this.device.close(); } catch (e) {}
+    dbg('WebUSB closed');
+  }
+}
+// Is this an Android device? Chrome on tablets often asks for the "desktop site" and then hides the word Android in the
+// user agent, so also check the user-agent-client-hints platform and the ARM-Linux platform string (with a touch screen).
+function isAndroid() {
+  if (/Android/i.test(navigator.userAgent)) return true;
+  try { if (navigator.userAgentData && navigator.userAgentData.platform === 'Android') return true; } catch (e) {}
+  const plat = navigator.platform || '';
+  return /Linux (arm|aarch)/i.test(plat) && navigator.maxTouchPoints > 0 && !/CrOS/.test(navigator.userAgent);
+}
+function wantWebUsb() {
+  const m = $('method').value;
+  if (m === 'usb') return true;
+  if (m === 'serial') return false;
+  return isAndroid() && 'usb' in navigator;        // automatic
+}
+
+/* ================================== UI ===================================== */
+let toastTimer = null;
+function toast(msg, isErr) {
+  const t = $('toast');
+  t.textContent = msg; t.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = ''; }, isErr ? 6000 : 3500);
+}
+
+function dialogResult(dlg) { return new Promise((res) => dlg.addEventListener('close', () => res(dlg.returnValue), { once: true })); }
+async function askConfirm(title, msg, okLabel) {
+  $('dlgConfirmTitle').textContent = title; $('dlgConfirmMsg').textContent = msg; $('dlgConfirmOk').textContent = okLabel || 'OK';
+  const dlg = $('dlgConfirm'); dlg.returnValue = 'cancel'; dlg.showModal();
+  $('dlgConfirmCancel').onclick = () => dlg.close('cancel');
+  return (await dialogResult(dlg)) === 'ok';
+}
+async function askText(title, msg, value, opts) {
+  opts = opts || {};
+  $('dlgTextTitle').textContent = title; $('dlgTextMsg').textContent = msg || ''; $('dlgTextErr').textContent = '';
+  const inp = $('dlgTextInput'); inp.value = value || ''; inp.maxLength = opts.maxLength || 200;
+  inp.oninput = () => { if (opts.stripCommas && inp.value.includes(',')) { inp.value = inp.value.replace(/,/g, ''); $('dlgTextErr').textContent = 'Commas are not allowed.'; } else { $('dlgTextErr').textContent = ''; } };
+  const dlg = $('dlgText'); dlg.returnValue = 'cancel'; dlg.showModal(); inp.focus(); inp.select();
+  $('dlgTextCancel').onclick = () => dlg.close('cancel');
+  const r = await dialogResult(dlg);
+  return r === 'ok' ? inp.value : null;
+}
+let progressCancel = null;
+function progressOpen(title, msg, cancellable) {
+  $('progTitle').textContent = title; $('progMsg').textContent = msg || ''; $('progBar').style.width = '0';
+  $('progCancel').style.display = cancellable ? '' : 'none';
+  progressCancel = { cancelled: false };
+  $('progCancel').onclick = () => { progressCancel.cancelled = true; $('progMsg').textContent = 'Cancelling…'; };
+  const d = $('dlgProgress'); d.oncancel = (e) => e.preventDefault(); if (!d.open) d.showModal();
+  return progressCancel;
+}
+function progressSet(frac, msg) { $('progBar').style.width = Math.round(frac * 100) + '%'; if (msg) $('progMsg').textContent = msg; }
+function progressClose() { const d = $('dlgProgress'); if (d.open) d.close(); }
+
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { /* not available: fine */ }
+}
+
+function renderStatus() {
+  const el = $('status'), btn = $('connectBtn');
+  const map = {
+    disconnected: ['Not connected', ''], connecting: ['Connecting…', 'warn'],
+    connected: ['Connected', 'ok'], unverified: ['Port open – pedal not identified', 'warn'],
+  };
+  const [txt, cls] = map[S.conn];
+  el.textContent = txt; el.className = 'status ' + cls;
+  const live = S.conn === 'connected' || S.conn === 'unverified';
+  btn.textContent = live ? 'Disconnect' : 'Connect pedal';
+  btn.classList.toggle('primary', !live);
+  btn.disabled = S.noSupport || S.conn === 'connecting';
+  $('getBtn').disabled = !(live && S.canGet) || S.busy;
+  $('sendPatchesBtn').disabled = !live || S.busy;
+  $('sendSetBtn').disabled = !live || S.busy;
+}
+
+function renderPatches() {
+  const q = $('patchSearch').value.trim().toLowerCase();
+  const ul = $('patchList'); let html = '', shown = 0;
+  if (!S.patchesLoaded) {   // nothing to list yet: show just the hint, not 128 empty rows
+    ul.innerHTML = `<li class="empty-msg" style="cursor:default;display:block">No patches loaded yet. Use <b>Get from Pedal</b> or <b>Load file</b>.</li>`;
+    return;
+  }
+  for (let i = 0; i <= CFG.maxPatch; i++) {
+    const name = patchName(i), empty = name === NO_DATA;
+    if (q && !name.toLowerCase().includes(q)) continue;
+    shown++;
+    html += `<li data-i="${i}" class="${empty ? 'empty' : ''}"><span class="num">${i}</span><span class="nm">${escapeHtml(name)}</span>` +
+      `<button class="icon" data-add="${i}" aria-label="Add ${escapeHtml(name)} to set list" ${empty ? 'disabled' : ''}>+</button></li>`;
+  }
+  ul.innerHTML = shown ? html : `<li class="empty-msg" style="cursor:default">No patches match.</li>`;
+}
+
+function renderSet() {
+  const q = $('setSearch').value.trim().toLowerCase();
+  const ul = $('setList'); let html = '', shown = 0;
+  S.setList.forEach((e, i) => {
+    if (q && !e.name.toLowerCase().includes(q)) return;
+    shown++;
+    html += `<li data-s="${i}" class="${S.sel === i ? 'sel' : ''}"><span class="num">${i + 1}</span><span class="nm">${escapeHtml(e.name || '(unnamed)')}</span>` +
+      `<span style="color:var(--muted);font-size:13px">#${e.patch}</span></li>`;
+  });
+  ul.innerHTML = shown ? html : `<li class="empty-msg" style="cursor:default">${S.setList.length ? 'No set list items match.' : 'The set list is empty. Tap <b>+</b> on a patch to add it.'}</li>`;
+  $('setCount').textContent = S.setList.length ? '(' + S.setList.length + ')' : '';
+  const has = S.sel !== null;
+  ['upBtn', 'downBtn', 'renameBtn', 'removeBtn'].forEach((id) => { $(id).disabled = !has; });
+  $('clearBtn').disabled = !S.setList.length;
+  const hint = $('insertHint');
+  hint.hidden = !has;
+  if (has) hint.textContent = 'Item ' + (S.sel + 1) + ' selected – new patches are inserted above it. Tap it again to add at the end.';
+}
+function renderAll() { renderStatus(); renderPatches(); renderSet(); saveLocal(); }
+
+/* ----- set list operations ----- */
+function addToSet(patchIdx) {
+  if (patchName(patchIdx) === NO_DATA) { toast('That slot has no patch data.', true); return; }
+  if (S.setList.length > CFG.maxPatch) { toast('The set list is full (128 items).', true); return; }
+  const entry = { patch: patchIdx, name: patchName(patchIdx).slice(0, CFG.nameLength).replace(/,/g, '') };
+  if (S.sel !== null) { S.setList.splice(S.sel, 0, entry); S.sel = null; }
+  else S.setList.push(entry);
+  renderAll();
+  toast('Added “' + entry.name + '” (' + S.setList.length + ' in set list)');
+  const ul = $('setList'); ul.scrollTop = ul.scrollHeight;
+}
+function moveSet(dir) {
+  const i = S.sel, j = i + dir;
+  if (i === null || j < 0 || j >= S.setList.length) return;
+  [S.setList[i], S.setList[j]] = [S.setList[j], S.setList[i]];
+  S.sel = j; renderAll();
+  const li = document.querySelector(`#setList li[data-s="${j}"]`); if (li) li.scrollIntoView({ block: 'nearest' });
+}
+async function renameSet(i) {
+  if (i === null || i === undefined) return;
+  const v = await askText('Rename set list item', 'Up to ' + CFG.nameLength + ' characters, no commas.', S.setList[i].name, { maxLength: CFG.nameLength, stripCommas: true });
+  if (v === null) return;
+  S.setList[i].name = v.trim().slice(0, CFG.nameLength); renderAll();
+}
+function removeSet() {
+  if (S.sel === null) return;
+  S.setList.splice(S.sel, 1); S.sel = null; renderAll();
+}
+
+/* ============================ Connection handling ========================== */
+function lostConnection() {
+  clearTimeout(getEnableTimer); S.canGet = false; S.conn = 'disconnected'; S.busy = false; progressClose(); renderStatus();
+  toast('The pedal was disconnected.', true);
+}
+link.onLost = lostConnection;
+
+async function openPort(port) {
+  S.conn = 'connecting'; S.canGet = false; renderStatus();
+  try {
+    await link.open(port);
+  } catch (e) {
+    dbg('open failed: ' + (e && e.name) + ' ' + (e && e.message));
+    S.conn = 'disconnected'; renderStatus();
+    const msg = e && e.name === 'InvalidStateError' ? 'That port is already open – close other programs using the pedal.' :
+                e && e.name === 'NetworkError' ? 'Could not open the port. It may be in use by another app.' : 'Could not open the port: ' + (e && e.message || e);
+    toast(msg, true); return false;
+  }
+  const openedAt = performance.now();
+  const ok = await link.waitForLine(CFG.pedalId, CFG.idTimeoutMs);
+  if (!link.isOpen) return false;                    // lost while waiting
+  S.conn = ok ? 'connected' : 'unverified';
+  if (!ok) toast('The port opened but the pedal did not identify itself. Try switching the pedal off and on, or Disconnect and Connect again.', true);
+  clearTimeout(getEnableTimer);
+  const wait = Math.max(0, CFG.getEnableDelayMs - (performance.now() - openedAt));
+  getEnableTimer = setTimeout(() => { S.canGet = true; renderStatus(); }, wait);
+  renderStatus();
+  return true;
+}
+async function connectClicked() {
+  if (S.conn === 'connected' || S.conn === 'unverified') {
+    clearTimeout(getEnableTimer); S.canGet = false;
+    await link.close(); S.conn = 'disconnected'; renderStatus(); return;
+  }
+  const auto = $('method').value === 'auto';
+  let port = wantWebUsb() ? await choosePortWebUsb() : await choosePortWebSerial(auto);
+  if (port === 'try-usb') port = await choosePortWebUsb();   // offered after Web Serial listed nothing
+  if (!port) return;
+  await openPort(port);
+}
+
+async function choosePortWebUsb() {
+  if (!('usb' in navigator)) { toast('This browser does not support WebUSB. Use Chrome or Edge.', true); return null; }
+  try {
+    const dev = await navigator.usb.requestDevice({ filters: [{ vendorId: 0x1A86 }] });
+    return new Ch34xUsbPort(dev);
+  } catch (e) {
+    dbg('requestDevice: ' + (e && e.name) + ' ' + (e && e.message));
+    if (e && e.name === 'NotFoundError') toast('No device chosen. Check the pedal is plugged in with a data cable (and an OTG adapter if needed).', true);
+    else toast('Could not access USB: ' + (e && e.message || e), true);
+    return null;
+  }
+}
+async function choosePortWebSerial(auto) {
+  try {
+    const all = $('showAll').checked;
+    return await navigator.serial.requestPort(all ? {} : { filters: USB_FILTERS });
+  } catch (e) {
+    dbg('requestPort: ' + (e && e.name) + ' ' + (e && e.message));
+    if (e && e.name === 'NotFoundError') {
+      // Either the user cancelled, or the browser listed nothing (typical for a CH340 on Android). In Automatic mode, offer WebUSB.
+      if (auto && 'usb' in navigator && await askConfirm('No device was chosen', 'If the list was empty, your browser may not support the pedal\'s USB chip through its built-in serial support. Try the WebUSB method instead?', 'Try WebUSB')) return 'try-usb';
+      if (!auto) toast('No device chosen. If the list was empty, open Help and set the connection method to “WebUSB”.', true);
+    } else if (e && e.name === 'SecurityError') toast('This browser blocked serial access on this page.', true);
+    return null;
+  }
+}
+
+/* ============================= Pedal transfers ============================= */
+async function getPatches() {
+  if (!link.isOpen) { toast('Pedal not connected!', true); return; }
+  if (!S.canGet) { toast('Please wait a few seconds after connecting before reading patches.', true); return; }
+  if (S.patchesLoaded && !(await askConfirm('Replace patch library?', 'Reading from the pedal will replace the patches currently shown here.', 'Read from pedal'))) return;
+  S.busy = true; renderStatus(); keepAwake(true);
+  const op = progressOpen('Reading patches from the pedal', 'Starting…', true);
+  try {
+    link.flush();
+    await link.write('SEND 0, ' + CFG.maxPatch + '\n');
+    await sleep(100);
+    const got = Array(CFG.maxPatch + 1).fill(NO_DATA);
+    let received = 0;
+    for (let i = 0; i <= CFG.maxPatch; i++) {
+      if (op.cancelled) break;
+      let line = await link.readLine(CFG.lineTimeoutMs);
+      for (let t = 0; !line && t < CFG.lineRetries && link.isOpen; t++) { await sleep(CFG.retryWaitMs); line = await link.readLine(CFG.lineTimeoutMs); }
+      if (line && line.startsWith('GET:')) { got[i] = line.slice(4).trim() || NO_DATA; if (got[i] !== NO_DATA) received++; }
+      progressSet((i + 1) / (CFG.maxPatch + 1), 'Patch ' + (i + 1) + ' of ' + (CFG.maxPatch + 1));
+      if (!link.isOpen) throw new Error('The pedal was disconnected');
+    }
+    if (op.cancelled) { toast('Cancelled – the patch library was not changed.'); }
+    else if (received === 0) { toast('No patch data received from the pedal.', true); }
+    else { S.patches = got; S.patchesLoaded = true; S.sel = null; toast('Patches received: ' + received); }
+  } catch (e) { toast(String(e.message || e), true); }
+  finally { progressClose(); S.busy = false; keepAwake(false); renderAll(); }
+}
+
+async function sendLines(title, lines) {
+  S.busy = true; renderStatus(); keepAwake(true);
+  progressOpen(title, 'Waiting for the pedal…', false);
+  try {
+    await link.write('BEGIN\n');
+    await sleep(CFG.beginWaitMs);
+    for (let i = 0; i < lines.length; i++) {
+      await link.write('GET:' + lines[i] + '\n');
+      progressSet((i + 1) / lines.length, 'Sending ' + (i + 1) + ' of ' + lines.length);
+      await sleep(CFG.sendPaceMs);
+    }
+    await link.write('DONE\n');
+    return true;
+  } catch (e) { toast(String(e.message || e), true); return false; }
+  finally { progressClose(); S.busy = false; keepAwake(false); renderStatus(); }
+}
+
+async function sendPatches() {
+  if (!S.patchesLoaded) { toast('The patch list is not loaded. Use Load file or Get from Pedal first.', true); return; }
+  if (!link.isOpen) { toast('Pedal not connected!', true); return; }
+  const lines = S.patches.filter((l) => l !== NO_DATA);
+  if (!(await askConfirm('Send all patches?', 'This overwrites ' + lines.length + ' patches stored in the pedal.', 'Send to pedal'))) return;
+  if (await sendLines('Sending patches to the pedal', lines)) toast('Patches sent to pedal.');
+}
+
+async function sendSetList() {
+  if (!link.isOpen) { toast('Pedal not connected!', true); return; }
+  const start = parseInt($('startNum').value, 10), n = S.setList.length;
+  if (n === 0) { toast('Set List is empty!', true); return; }
+  if (!Number.isInteger(start) || start < 0 || start > CFG.maxPatch) { toast('Invalid Set List Start number!', true); return; }
+  if (start + n - 1 > CFG.maxPatch) { toast('Set List is too long for the selected start number!', true); return; }
+  const lines = [], skipped = [];
+  S.setList.forEach((e, i) => {
+    const src = S.patches[e.patch];
+    const name = e.name.trim();
+    if (!name || src === NO_DATA) { skipped.push(i + 1); return; }
+    lines.push(name + ',' + (i + start) + ',' + src.split(',').slice(2).join(','));
+  });
+  if (!lines.length) { toast('Nothing to send – every item is empty or has no patch data.', true); return; }
+  const msg = 'This overwrites pedal slots ' + start + ' to ' + (start + n - 1) + '.' + (skipped.length ? ' Items ' + skipped.join(', ') + ' have no name or no patch data and will be skipped.' : '');
+  if (!(await askConfirm('Send set list?', msg, 'Send to pedal'))) return;
+  if (await sendLines('Sending set list to the pedal', lines)) toast('Set list sent to pedal.');
+}
+
+/* ============================== File buttons =============================== */
+async function savePatchesFile() {
+  if (!S.patchesLoaded) { toast('The patch list is not loaded. Use Load file or Get from Pedal first.', true); return; }
+  let name = await askText('Save patches', 'File name:', 'myPX_Patches.patches'); if (name === null) return;
+  name = name.trim() || 'myPX_Patches.patches'; if (!/\.patches$/i.test(name)) name += '.patches';
+  download(name, serialisePatches()); toast('Saved ' + name + ' to your downloads.');
+}
+async function loadPatchesFile() {
+  const f = await pickTextFile(); if (!f) return;
+  try { S.patches = parsePatchesFile(f.text); S.patchesLoaded = true; renderAll(); toast('Patches loaded from ' + f.name); }
+  catch (e) { toast(e.message, true); }
+}
+async function saveSetFile() {
+  if (!S.setList.length) { toast('Set List is empty!', true); return; }
+  let name = await askText('Save set list', 'File name:', 'myPX.setlist'); if (name === null) return;
+  name = name.trim() || 'myPX.setlist'; if (!/\.setlist$/i.test(name)) name += '.setlist';
+  download(name, serialiseSetlist()); toast('Saved ' + name + ' to your downloads.');
+}
+async function loadSetFile() {
+  if (!S.patchesLoaded) { toast('The patch list is not loaded. Use Load file or Get from Pedal first.', true); return; }
+  const f = await pickTextFile(); if (!f) return;
+  try { S.setList = parseSetlistFile(f.text); S.sel = null; renderAll(); toast('Set list loaded from ' + f.name); }
+  catch (e) { toast(e.message, true); }
+}
+
+/* ============================== Wire up the page =========================== */
+function showTab(which) {
+  const p = which === 'patches';
+  $('tabPatches').setAttribute('aria-selected', p); $('tabSet').setAttribute('aria-selected', !p);
+  $('patchesPanel').hidden = !p; $('setPanel').hidden = p;
+}
+function init() {
+  $('ver').textContent = 'web v' + VERSION;
+  loadLocal();
+
+  // Method choice (remembered)
+  try { const m = localStorage.getItem('pxlib.method'); if (m) $('method').value = m; } catch (e) {}
+  $('method').onchange = () => { try { localStorage.setItem('pxlib.method', $('method').value); } catch (e) {} };
+  dbg('UA: ' + navigator.userAgent);
+  dbg('platform: ' + navigator.platform + ', UA-CH platform: ' + (navigator.userAgentData ? navigator.userAgentData.platform : 'n/a') + ', touch points: ' + navigator.maxTouchPoints + ', Android detected: ' + isAndroid());
+  dbg('serial: ' + ('serial' in navigator) + ', usb: ' + ('usb' in navigator) + ', secure: ' + window.isSecureContext);
+
+  // Browser support check
+  const banner = $('banner');
+  const hasSerial = 'serial' in navigator, hasUsb = 'usb' in navigator;
+  if (!hasSerial && !hasUsb) {
+    banner.textContent = window.isSecureContext
+      ? 'This browser cannot talk to USB devices. Use Chrome or Edge (on Android, a recent version of Chrome). You can still load, edit and save files here.'
+      : 'This page must be opened over https (or from localhost) before the browser allows USB access. You can still load, edit and save files.';
+    banner.classList.add('show'); S.noSupport = true;
+  }
+  const lost = (port) => { if (port === link.port && link.isOpen) { link.open_ = false; lostConnection(); } };
+  if (hasSerial) {
+    navigator.serial.addEventListener('disconnect', (e) => lost(e.target));
+    if (!wantWebUsb()) {
+      // Re-open a pedal the user has already approved on a previous visit
+      navigator.serial.getPorts().then(async (ports) => {
+        const p = ports.find((x) => { const i = x.getInfo ? x.getInfo() : {}; return USB_FILTERS.some((f) => f.usbVendorId === i.usbVendorId); }) || ports[0];
+        if (p && S.conn === 'disconnected') await openPort(p);
+      }).catch(() => {});
+    }
+  }
+  if (hasUsb) {
+    navigator.usb.addEventListener('disconnect', (e) => { if (link.port && link.port.device === e.device) lost(link.port); });
+    if (wantWebUsb()) {
+      navigator.usb.getDevices().then(async (devs) => {
+        const d = devs.find((x) => x.vendorId === 0x1A86);
+        if (d && S.conn === 'disconnected') await openPort(new Ch34xUsbPort(d));
+      }).catch(() => {});
+    }
+  }
+
+  $('connectBtn').onclick = connectClicked;
+  $('getBtn').onclick = getPatches;
+  $('sendPatchesBtn').onclick = sendPatches;
+  $('sendSetBtn').onclick = sendSetList;
+  $('savePatchesBtn').onclick = savePatchesFile;
+  $('loadPatchesBtn').onclick = loadPatchesFile;
+  $('saveSetBtn').onclick = saveSetFile;
+  $('loadSetBtn').onclick = loadSetFile;
+  $('upBtn').onclick = () => moveSet(-1);
+  $('downBtn').onclick = () => moveSet(1);
+  $('renameBtn').onclick = () => renameSet(S.sel);
+  $('removeBtn').onclick = removeSet;
+  $('clearBtn').onclick = async () => { if (await askConfirm('Clear the set list?', 'All ' + S.setList.length + ' items will be removed.', 'Clear')) { S.setList = []; S.sel = null; renderAll(); } };
+  $('patchSearch').oninput = renderPatches;
+  $('setSearch').oninput = renderSet;
+  $('startNum').onchange = saveLocal;
+  $('tabPatches').onclick = () => showTab('patches');
+  $('tabSet').onclick = () => showTab('set');
+
+  $('patchList').addEventListener('click', (e) => {
+    const add = e.target.closest('[data-add]');
+    if (add) { addToSet(parseInt(add.dataset.add, 10)); return; }
+  });
+  $('patchList').addEventListener('dblclick', (e) => {
+    const li = e.target.closest('li[data-i]'); if (li && !e.target.closest('button')) addToSet(parseInt(li.dataset.i, 10));
+  });
+  $('setList').addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-s]'); if (!li) return;
+    const i = parseInt(li.dataset.s, 10); S.sel = S.sel === i ? null : i; renderSet();
+  });
+  $('setList').addEventListener('dblclick', (e) => {
+    const li = e.target.closest('li[data-s]'); if (li) renameSet(parseInt(li.dataset.s, 10));
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.matches('input, textarea') || document.querySelector('dialog[open]')) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { if (S.sel !== null) { e.preventDefault(); removeSet(); } }
+  });
+
+  renderAll();
+}
+init();
+</script>
+<script>
+/* Installable app support: works only on https (or localhost); opening the file directly still works as before */
+(function () {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+  var deferred = null, btn = document.getElementById('installBtn');
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; if (btn) btn.hidden = false; });
+  window.addEventListener('appinstalled', function () { deferred = null; if (btn) btn.hidden = true; });
+  if (btn) btn.onclick = async function () {
+    if (!deferred) return;
+    deferred.prompt(); try { await deferred.userChoice; } catch (e) {}
+    deferred = null; btn.hidden = true;
+  };
+})();
+</script>
+</body>
+</html>
