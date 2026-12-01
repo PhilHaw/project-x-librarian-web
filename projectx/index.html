@@ -240,7 +240,7 @@
 'use strict';
 
 /* ============================== Configuration ============================== */
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const CFG = {
   baud: 57600,
   pedalId: 'ProjectX',
@@ -252,6 +252,7 @@ const CFG = {
   lineRetries: 2,
   retryWaitMs: 50,
   maxPatch: 127,
+  readRetryPasses: 2,        // extra read passes to fill in any patches that were damaged or lost on the way
   nameLength: 18,
 };
 const PATCH_FILE_ID = 'PXPatchFile';
@@ -347,7 +348,7 @@ function pickTextFile() {
 
 /* ================================ Serial =================================== */
 class SerialLink {
-  constructor() { this.port = null; this.reader = null; this.writer = null; this.lines = []; this.waiters = []; this.buf = ''; this.open_ = false; this.onLost = null; }
+  constructor() { this.port = null; this.reader = null; this.writer = null; this.lines = []; this.waiters = []; this.buf = ''; this.open_ = false; this.onLost = null; this.bytes = 0; }
   get isOpen() { return this.open_; }
 
   async open(port) {
@@ -363,6 +364,7 @@ class SerialLink {
       for (;;) {
         const { value, done } = await this.reader.read();
         if (done) break;
+        this.bytes += value.length;
         this.buf += dec.decode(value, { stream: true });
         let nl;
         while ((nl = this.buf.indexOf('\n')) >= 0) {
@@ -497,20 +499,28 @@ class Ch34xUsbPort {
     await this.setSignals(true, true);
 
     const self = this;
+    // Keep several reads outstanding at all times. With only one in flight there are short gaps between reads in which the
+    // CH340's tiny buffer can overflow and drop bytes (the pedal cannot be told to wait), which showed up as damaged patch lines.
+    const DEPTH = 4;
     this.readable = new ReadableStream({
-      async pull(controller) {
-        let queued = false;
-        while (!queued && !self.closing) {
+      start(controller) {
+        const pending = [];
+        const issue = () => { const p = dev.transferIn(self.epIn, 64); p.catch(() => {}); pending.push(p); };
+        (async () => {
           try {
-            const r = await dev.transferIn(self.epIn, 64);
-            if (r.status === 'ok') { if (r.data && r.data.byteLength) { controller.enqueue(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength)); queued = true; } }
-            else if (r.status === 'stall') await dev.clearHalt('in', self.epIn);
+            for (let i = 0; i < DEPTH; i++) issue();
+            while (!self.closing) {
+              const r = await pending.shift();          // results come back in the order they were requested
+              issue();                                   // immediately queue a replacement
+              if (r.status === 'ok') {
+                if (r.data && r.data.byteLength) controller.enqueue(new Uint8Array(r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength)));
+              } else if (r.status === 'stall') { await dev.clearHalt('in', self.epIn); }
+            }
+            try { controller.close(); } catch (x) {}
           } catch (e) {
-            if (!self.closing) controller.error(e); else { try { controller.close(); } catch (x) {} }
-            return;
+            if (!self.closing) { try { controller.error(e); } catch (x) {} } else { try { controller.close(); } catch (x) {} }
           }
-        }
-        if (self.closing && !queued) { try { controller.close(); } catch (x) {} }
+        })();
       },
       cancel() { self.closing = true; },
     });
@@ -742,6 +752,47 @@ async function choosePortWebSerial(auto) {
 }
 
 /* ============================= Pedal transfers ============================= */
+const PROTO = {
+  request: async () => { await link.write('SEND 0, ' + CFG.maxPatch + '\n'); await sleep(100); },
+  parse: (line) => {
+    if (!line.startsWith('GET:')) return null;
+    const body = line.slice(4).trim(), f = body.split(',');
+    if (f.length < 3 || !/^\s*\d+\s*$/.test(f[1])) return null;
+    return { slot: parseInt(f[1], 10), body };
+  },
+};
+const missingSlots = (got) => { const m = []; got.forEach((l, i) => { if (l === NO_DATA) m.push(i); }); return m; };
+// A line whose number of fields differs from the rest has lost a byte on the way: drop it so it can be read again.
+function purgeOddLines(got) {
+  const counts = {}; got.forEach((l) => { if (l !== NO_DATA) { const n = l.split(',').length; counts[n] = (counts[n] || 0) + 1; } });
+  const modal = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+  if (modal === undefined) return 0;
+  let n = 0;
+  got.forEach((l, i) => { if (l !== NO_DATA && String(l.split(',').length) !== modal) { dbg('dropped damaged line for slot ' + i + ': ' + JSON.stringify(l.slice(0, 50))); got[i] = NO_DATA; n++; } });
+  return n;
+}
+// One read pass: ask the pedal for its patches and file each line under the slot number it carries.
+async function readPass(op, got, label) {
+  link.flush();
+  await PROTO.request();
+  let idle = 0, bad = 0, differ = 0;
+  for (;;) {
+    if (op.cancelled) break;
+    const line = await link.readLine(CFG.lineTimeoutMs);
+    if (!link.isOpen) throw new Error('The pedal was disconnected');
+    if (!line) { if (++idle > CFG.lineRetries) break; continue; }
+    idle = 0;
+    const p = PROTO.parse(line);
+    if (!p || p.slot > CFG.maxPatch) { bad++; dbg('pass ' + label + ': unreadable line ' + JSON.stringify(line.slice(0, 50))); continue; }
+    if (got[p.slot] === NO_DATA) got[p.slot] = p.body;
+    else if (got[p.slot] !== p.body) { differ++; dbg('slot ' + p.slot + ' differs from the earlier read'); }
+    const have = CFG.maxPatch + 1 - missingSlots(got).length;
+    progressSet(have / (CFG.maxPatch + 1), 'Patch ' + have + ' of ' + (CFG.maxPatch + 1) + (label > 1 ? ' (re-reading)' : ''));
+    if (p.slot === CFG.maxPatch) break;               // patch 127 is the last one the pedal sends
+  }
+  return { bad, differ };
+}
+
 async function getPatches() {
   if (!link.isOpen) { toast('Pedal not connected!', true); return; }
   if (!S.canGet) { toast('Please wait a few seconds after connecting before reading patches.', true); return; }
@@ -749,22 +800,23 @@ async function getPatches() {
   S.busy = true; renderStatus(); keepAwake(true);
   const op = progressOpen('Reading patches from the pedal', 'Starting…', true);
   try {
-    link.flush();
-    await link.write('SEND 0, ' + CFG.maxPatch + '\n');
-    await sleep(100);
     const got = Array(CFG.maxPatch + 1).fill(NO_DATA);
-    let received = 0;
-    for (let i = 0; i <= CFG.maxPatch; i++) {
-      if (op.cancelled) break;
-      let line = await link.readLine(CFG.lineTimeoutMs);
-      for (let t = 0; !line && t < CFG.lineRetries && link.isOpen; t++) { await sleep(CFG.retryWaitMs); line = await link.readLine(CFG.lineTimeoutMs); }
-      if (line && line.startsWith('GET:')) { got[i] = line.slice(4).trim() || NO_DATA; if (got[i] !== NO_DATA) received++; }
-      progressSet((i + 1) / (CFG.maxPatch + 1), 'Patch ' + (i + 1) + ' of ' + (CFG.maxPatch + 1));
-      if (!link.isOpen) throw new Error('The pedal was disconnected');
+    for (let pass = 1; pass <= 1 + CFG.readRetryPasses && !op.cancelled; pass++) {
+      if (pass > 1) { $('progMsg').textContent = 'Re-reading ' + missingSlots(got).length + ' missing patch(es)…'; await sleep(600); }
+      const r = await readPass(op, got, pass);
+      const odd = purgeOddLines(got);
+      const miss = missingSlots(got);
+      dbg('read pass ' + pass + ': ' + (CFG.maxPatch + 1 - miss.length) + ' good, ' + r.bad + ' unreadable, ' + odd + ' damaged, ' + r.differ + ' differed from an earlier pass; bytes received so far ' + link.bytes);
+      if (!miss.length) break;
     }
+    const miss = missingSlots(got), n = CFG.maxPatch + 1 - miss.length;
     if (op.cancelled) { toast('Cancelled – the patch library was not changed.'); }
-    else if (received === 0) { toast('No patch data received from the pedal.', true); }
-    else { S.patches = got; S.patchesLoaded = true; S.sel = null; toast('Patches received: ' + received); }
+    else if (n === 0) { toast('No patch data received from the pedal.', true); }
+    else {
+      S.patches = got; S.patchesLoaded = true; S.sel = null;
+      if (miss.length) toast('Only ' + n + ' of ' + (CFG.maxPatch + 1) + ' patches were received (missing: ' + miss.slice(0, 12).join(', ') + (miss.length > 12 ? '…' : '') + '). Try Get from Pedal again; the Connection log in Help has details.', true);
+      else toast('Patches received: ' + n);
+    }
   } catch (e) { toast(String(e.message || e), true); }
   finally { progressClose(); S.busy = false; keepAwake(false); renderAll(); }
 }

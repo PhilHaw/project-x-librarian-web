@@ -1,4 +1,4 @@
-/* Offline support for the Project-X Librarian. Network first (so updates arrive as soon as you are online),
+/* Offline support for the Project-X Librarian. Network first, always checking the server for a fresh copy (so updates arrive as soon as you are online),
    falling back to the saved copy when offline or the network is slow. */
 const CACHE = 'px-librarian-v1';
 const PREFIX = 'px-librarian-';
@@ -13,7 +13,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const res = await Promise.race([fetch(e.request), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 4000))]);
+      const res = await Promise.race([fetch(new Request(e.request, { cache: 'no-cache' })), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 4000))]);
       if (res && res.ok) cache.put(e.request, res.clone());
       return res;
     } catch (err) {
